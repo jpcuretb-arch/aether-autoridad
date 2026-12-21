@@ -1,0 +1,54 @@
+# A-VERIF (Goal 16-0, ronda 5, Fase 5; plan congelado §5.6 C1, §15.2 a §15.4).
+# - Solo `schedule` y `workflow_dispatch`: nunca `pull_request`, `pull_request_target` ni PR de forks (C1).
+# - Ninguna acción de terceros: el código se obtiene con `git` del propio ancla, rama de confianza fija.
+# - `GITHUB_TOKEN`: lectura de contenidos y escritura SOLO de avisos (issues). A-VERIF no puede cambiar el ancla.
+# - Los secretos se pasan SOLO como variables de entorno del paso; nunca con `${{ }}` dentro de `run:` (§15.2).
+name: a-verif
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: a-verif
+  cancel-in-progress: false
+jobs:
+  verificar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Código de confianza del ancla (rama fija, sin acciones de terceros)
+        env:
+          RAMA: main
+        run: |
+          set -eu
+          git -c core.hooksPath=/dev/null clone --quiet --depth 1 --branch "$RAMA" "https://github.com/$GITHUB_REPOSITORY.git" ancla-codigo
+      - name: Verificar el juego como datos
+        id: verificar
+        env:
+          GAME_REPOSITORY: ${{ secrets.GAME_REPOSITORY }}
+          GAME_DEPLOY_KEY: ${{ secrets.GAME_DEPLOY_KEY }}
+          GAME_API_TOKEN: ${{ secrets.GAME_API_TOKEN }}
+        run: |
+          set +e
+          node ancla-codigo/a-verif/a-verif.mjs verificar --salida "$RUNNER_TEMP/salida.txt"
+          echo "codigo=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Aviso neutral si no es VERIFICADO
+        if: steps.verificar.outputs.codigo != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODIGO: ${{ steps.verificar.outputs.codigo }}
+        run: |
+          set -eu
+          if [ "$CODIGO" = "1" ]; then TITULO="A-VERIF: DIVERGENCIA"; else TITULO="A-VERIF: NO VERIFICABLE"; fi
+          ABIERTOS=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITULO\" in:title" --json number --jq 'length')
+          if [ "$ABIERTOS" = "0" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITULO" --body-file "$RUNNER_TEMP/salida.txt"
+          fi
+      - name: Resultado
+        env:
+          CODIGO: ${{ steps.verificar.outputs.codigo }}
+        run: test "$CODIGO" = "0"
