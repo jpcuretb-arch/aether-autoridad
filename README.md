@@ -10,6 +10,7 @@ Ese repositorio contiene:
 - `estado.json` y su `.sig`: la época, el SHA del único manifiesto vigente, el `repo_id` del juego, el SHA de `allowed_signers` y las claves y manifiestos revocados.
 - `a-verif/`: el verificador (A-VERIF). Solo usa Node, sin dependencias. Lee el juego como datos y nunca ejecuta nada de él.
 - `herramientas/primera-firma.mjs` y `PRIMERA-FIRMA.cmd`: la primera firma (época 1) en tu equipo.
+- `herramientas/segunda-firma.mjs` y `SEGUNDA-FIRMA.cmd`: la firma del manifiesto y del estado de la época 1.
 - `.github/workflows/a-verif.yml`: corre cada 30 minutos y a mano. Si el resultado no es VERIFICADO, abre un aviso neutral.
 
 ## Resultados
@@ -42,21 +43,14 @@ Todo esto se hace **en tu equipo**. Las claves privadas no salen de `%USERPROFIL
 
    Se puede volver a correr: no sobrescribe nunca un archivo distinto. Si todo sale bien, subí al ancla `raiz.pub`, `allowed_signers`, `transiciones/`, `a-verif/`, `herramientas/`, `test/` y este README. **La carpeta `.github/` todavía no**: va con `estado.json` (paso 7), para que el workflow no abra avisos mientras no hay estado.
 
-6. **Manifiesto del juego.** Cuando `main` del juego ya tenga la huella raíz fijada (eso necesita un PR que fusiona Kevin):
-   - con un clon desnudo del juego hecho con la clave de despliegue, corré:
-     ```
-     node a-verif/preparar.mjs manifiesto --juego-git juego.git --epoca 1 --repo-id <id> --salida coherencia-autoridad.json
-     ssh-keygen -Y sign -n aether-coherencia -f "%USERPROFILE%\.aether\autoridad-raiz" coherencia-autoridad.json
-     ```
-   - los dos archivos van al juego, en `tools/narrativa/`, con un PR que fusiona Kevin.
+6. **Manifiesto y estado (pasos 6 y 7 de una vez).** Claude prepara `coherencia-autoridad.json` y `estado.json` desde el `main` del juego con `a-verif/preparar.mjs` (o los preparás vos con un clon desnudo, igual que antes). Doble clic en `SEGUNDA-FIRMA.cmd`, en la carpeta del ancla con esos dos archivos al lado. Hace esto:
+   - comprueba que el estado es de la época 1, del juego (`repo_id`), que apunta a ese manifiesto y a tu `allowed_signers`, que no revoca nada y que `raiz.pub` es la raíz fijada;
+   - firma los dos con la clave raíz (te pide la frase dos veces), cada uno en su espacio de nombres (`aether-coherencia` y `aether-autoridad-estado`);
+   - verifica las dos firmas con `ssh-keygen` y con el código de A-VERIF.
 
-   `preparar` se niega si la cobertura de `main` no está al día.
+   Si todo sale bien: `estado.json`, `estado.json.sig` y la carpeta `.github/` van al ancla; `coherencia-autoridad.json` y su `.sig` van al juego, en `tools/narrativa/`, con un PR chico. `preparar` se niega si la cobertura de `main` no está al día.
 
-7. **Estado:**
-   ```
-   node a-verif/preparar.mjs estado --epoca 1 --manifiesto coherencia-autoridad.json --repo-id <id> --signers allowed_signers --salida estado.json
-   ssh-keygen -Y sign -n aether-autoridad-estado -f "%USERPROFILE%\.aether\autoridad-raiz" estado.json
-   ```
+7. **(Incluido en el paso 6.)**
 
 8. **Secretos de Actions del ancla.** Se cargan en Settings → Secrets and variables → Actions:
    - `GAME_REPOSITORY`: el `OWNER/REPO` del juego. Nunca va en un archivo.
