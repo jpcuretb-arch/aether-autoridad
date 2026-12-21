@@ -421,3 +421,22 @@ test('AV-PF: la primera firma (herramientas/primera-firma.mjs) arma una cadena q
   assert.throws(() => documentos(`${S.pub('nueva')} c\n`, `${S.pub('raiz')} c\n`, esperadas), /no es la fijada/);
   assert.throws(() => documentos(`${S.pub('raiz')} c\n`, `${S.pub('raiz')} c\n`, { raiz: esperadas.raiz, respaldo: esperadas.raiz }), /misma clave/);
 });
+
+test('AV-SF: la segunda firma (herramientas/segunda-firma.mjs) solo acepta el manifiesto y el estado de la época 1 firmados por la raíz', async () => {
+  const { antes, despues, REPO_ID } = await import('../herramientas/segunda-firma.mjs');
+  const { canonicoBytes } = await import('../a-verif/nucleo.mjs');
+  const signers = `juan-raiz ${S.pub('raiz')}\njuan-respaldo ${S.pub('nueva')}\n`, H = S.huella('raiz');
+  const objetos = Array.from({ length: 120 }, (_, i) => ({ ruta: `tools/x${String(i).padStart(3, '0')}.ts`, sha256: sha256(String(i)) }));
+  const man = canonicoBytes({ formato: 'aether-coherencia-manifiesto/1', repo_id: REPO_ID, epoca: 1, anterior: null, cobertura_sha256: sha256('c'), objetos });
+  const est = (o = {}) => canonicoBytes({ formato: 'aether-autoridad-estado/1', epoca: 1, manifiesto_sha256: sha256(man), repo_id: REPO_ID, allowed_signers_sha256: sha256(signers), revocadas: { claves: [], manifiestos: [] }, ...o });
+  const docs = (extra = {}) => { const a = { 'coherencia-autoridad.json': man, 'estado.json': est(), allowed_signers: Buffer.from(signers), 'raiz.pub': Buffer.from(`${S.pub('raiz')} aether-raiz\n`), ...extra }; return f => { if (!(f in a)) throw new Error(`no ${f}`); return Buffer.isBuffer(a[f]) ? a[f] : Buffer.from(a[f]); }; };
+  assert.equal(antes(docs(), H).objetos, 120);
+  const firmado = { 'coherencia-autoridad.json.sig': S.firmar('raiz', man, ESPACIO.manifiesto), 'estado.json.sig': S.firmar('raiz', est(), ESPACIO.estado) };
+  assert.equal(despues(docs(firmado), H), true);
+  assert.throws(() => despues(docs({ ...firmado, 'estado.json.sig': S.firmar('nueva', est(), ESPACIO.estado) }), H), /NO verifica/, 'firmado con el respaldo');
+  assert.throws(() => despues(docs({ ...firmado, 'coherencia-autoridad.json.sig': S.firmar('raiz', man, ESPACIO.estado) }), H), /NO verifica/, 'otro espacio');
+  assert.throws(() => antes(docs({ 'estado.json': est({ manifiesto_sha256: sha256('otro') }) }), H), /no apunta a este manifiesto/);
+  assert.throws(() => antes(docs({ 'estado.json': est({ repo_id: 1 }) }), H), /época 1 del juego/);
+  assert.throws(() => antes(docs({ 'estado.json': est({ revocadas: { claves: [S.huella('nueva')], manifiestos: [] } }) }), H), /no revoca/);
+  assert.throws(() => antes(docs(), S.huella('nueva')), /no es la raíz fijada/);
+});
