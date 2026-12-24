@@ -440,3 +440,39 @@ test('AV-SF: la segunda firma (herramientas/segunda-firma.mjs) solo acepta el ma
   assert.throws(() => antes(docs({ 'estado.json': est({ revocadas: { claves: [S.huella('nueva')], manifiestos: [] } }) }), H), /no revoca/);
   assert.throws(() => antes(docs(), S.huella('nueva')), /no es la raíz fijada/);
 });
+
+test('AV-NE: nueva época (herramientas/nueva-epoca.mjs): solo acepta la época siguiente a la vigente firmada, guarda la vigente sin borrar nada y verifica las firmas nuevas', async () => {
+  const { antes, instalar, despues, REPO_ID } = await import('../herramientas/nueva-epoca.mjs');
+  const { canonicoBytes } = await import('../a-verif/nucleo.mjs');
+  const { mkdtempSync, writeFileSync: w, mkdirSync: md, existsSync: ex, readFileSync: rd } = await import('node:fs');
+  const { tmpdir } = await import('node:os'); const { join: j } = await import('node:path');
+  const signers = `juan-raiz ${S.pub('raiz')}\njuan-respaldo ${S.pub('nueva')}\n`, H = S.huella('raiz');
+  const objetos = n => Array.from({ length: 120 }, (_, i) => ({ ruta: `tools/x${String(i).padStart(3, '0')}.ts`, sha256: sha256(`${n}-${i}`) }));
+  const man = (ep, ant) => canonicoBytes({ formato: 'aether-coherencia-manifiesto/1', repo_id: REPO_ID, epoca: ep, anterior: ant, cobertura_sha256: sha256(`c${ep}`), objetos: objetos(ep) });
+  const est = (ep, m, o = {}) => canonicoBytes({ formato: 'aether-autoridad-estado/1', epoca: ep, manifiesto_sha256: sha256(m), repo_id: REPO_ID, allowed_signers_sha256: sha256(signers), revocadas: { claves: [], manifiestos: [] }, ...o });
+  const m1 = man(1, null), e1 = est(1, m1), m2 = man(2, sha256(m1)), e2 = est(2, m2);
+  const carpeta = (nm = m2, ne = e2, e1sig = S.firmar('raiz', e1, ESPACIO.estado)) => {
+    const d = mkdtempSync(j(tmpdir(), 'ne-')); md(j(d, 'nueva'));
+    const a = { 'raiz.pub': `${S.pub('raiz')} aether-raiz\n`, allowed_signers: signers, 'estado.json': e1, 'estado.json.sig': e1sig, 'coherencia-autoridad.json': m1, 'coherencia-autoridad.json.sig': S.firmar('raiz', m1, ESPACIO.manifiesto), 'nueva/coherencia-autoridad.json': nm, 'nueva/estado.json': ne };
+    for (const [f, b] of Object.entries(a)) w(j(d, f), b);
+    return { d, leer: f => rd(j(d, f)) };
+  };
+  const c = carpeta();
+  assert.equal(antes(c.leer, H).epoca, 2);
+  assert.throws(() => antes(c.leer, S.huella('nueva')), /no es la raíz fijada/);
+  assert.throws(() => antes(carpeta(m2, e2, S.firmar('nueva', e1, ESPACIO.estado)).leer, H), /vigente no está firmado/, 'estado vigente firmado por el respaldo');
+  assert.throws(() => antes(carpeta(man(2, sha256('otro')), est(2, man(2, sha256('otro')))).leer, H), /no apunta al manifiesto vigente/);
+  assert.throws(() => antes(carpeta(man(3, sha256(m1)), est(3, man(3, sha256(m1)))).leer, H), /época 2/, 'salto de época');
+  assert.throws(() => antes(carpeta(m2, est(2, m2, { revocadas: { claves: [S.huella('nueva')], manifiestos: [] } })).leer, H), /revocaciones/);
+  assert.throws(() => antes(carpeta(m2, est(2, m1)).leer, H), /no apunta al manifiesto nuevo/);
+  assert.throws(() => instalar(c.d), /no es la raíz fijada/, 'la raíz real no es la sintética'); assert.ok(!ex(j(c.d, 'anteriores')));
+  const r = instalar(c.d, H); assert.equal(r.epoca, 2);
+  assert.deepEqual(rd(j(c.d, 'anteriores', 'epoca-1', 'estado.json')), e1, 'la época vigente se guarda, no se borra');
+  assert.ok(ex(j(c.d, 'anteriores', 'epoca-1', 'coherencia-autoridad.json.sig')));
+  assert.deepEqual(rd(j(c.d, 'estado.json')), e2); assert.ok(!ex(j(c.d, 'estado.json.sig')), 'sin firma vieja en la raíz');
+  assert.throws(() => instalar(c.d, H), /./, 'no se instala dos veces');
+  w(j(c.d, 'coherencia-autoridad.json.sig'), S.firmar('raiz', m2, ESPACIO.manifiesto)); w(j(c.d, 'estado.json.sig'), S.firmar('raiz', e2, ESPACIO.estado));
+  assert.equal(despues(c.leer, H).epoca, 2);
+  w(j(c.d, 'estado.json.sig'), S.firmar('raiz', e2, ESPACIO.manifiesto));
+  assert.throws(() => despues(c.leer, H), /NO verifica/, 'otro espacio');
+});
