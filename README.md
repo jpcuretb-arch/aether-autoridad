@@ -11,6 +11,8 @@ Ese repositorio contiene:
 - `a-verif/`: el verificador (A-VERIF). Solo usa Node, sin dependencias. Lee el juego como datos y nunca ejecuta nada de él.
 - `herramientas/primera-firma.mjs` y `PRIMERA-FIRMA.cmd`: la primera firma (época 1) en tu equipo.
 - `herramientas/segunda-firma.mjs` y `SEGUNDA-FIRMA.cmd`: la firma del manifiesto y del estado de la época 1.
+- `herramientas/nueva-epoca.mjs` y `NUEVA-EPOCA.cmd`: cada firma siguiente (épocas 2, 3…), cuando cambian archivos firmados del juego.
+- `anteriores/epoca-N/` (solo en tu equipo, no se sube): los documentos y firmas de cada época ya sustituida.
 - `.github/workflows/a-verif.yml`: corre cada 30 minutos y a mano. Si el resultado no es VERIFICADO, abre un aviso neutral.
 
 ## Resultados
@@ -61,6 +63,14 @@ Todo esto se hace **en tu equipo**. Las claves privadas no salen de `%USERPROFIL
    - Protegé la rama `main` del ancla: sin force-push y sin borrado.
    - Subí todo con un commit tuyo.
    - Lanzá el workflow a mano desde la pestaña Actions.
+
+## Cada firma siguiente (épocas 2, 3…)
+
+Cuando se fusionan en el juego cambios en archivos firmados, el verificador da **DIVERGENCIA** hasta que firmás una época nueva. Conviene firmar una sola vez, después de fusionar lo que toque.
+
+1. Claude prepara con `a-verif/preparar.mjs` el manifiesto de la época nueva (`--epoca N --anterior <sha256 del manifiesto vigente>`) y su `estado.json`, y te los deja en la carpeta `nueva/`.
+2. Doble clic en `NUEVA-EPOCA.cmd`, en la carpeta del ancla. Comprueba que el estado vigente está firmado por la raíz y que lo nuevo es exactamente su época siguiente (mismo juego, apunta al manifiesto vigente, mismas revocaciones). Después guarda la época vigente en `anteriores/epoca-N/` (no borra nada), firma los dos documentos nuevos y los verifica con `ssh-keygen` y con el código de A-VERIF.
+3. Al ancla van `estado.json` y `estado.json.sig`; `coherencia-autoridad.json` y su `.sig` van al juego, en `tools/narrativa/`, con un PR chico. Hasta que los dos estén publicados, el verificador da DIVERGENCIA.
 
 ## Comprobación manual (§15.5)
 
